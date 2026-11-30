@@ -1,0 +1,1636 @@
+{
+ "info": {
+  "_postman_id": "1db9f132-4d58-4fd7-b975-4f606a6ddcdd",
+  "name": "Absensi Backend",
+  "description": "Koleksi manual-testing untuk backend Aplikasi Absensi. Cakupan saat ini: M1 (health) + M2 (auth) + M3 (master data + roster) + M4a (check-in/check-out inti) + M4b (integrity flags lengkap: Play Integrity/speed anomaly/mock apps, offline sync, admin review absensi). Lihat postman/README.md untuk urutan pengujian penuh.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "auth": {
+  "type": "bearer",
+  "bearer": [
+   {
+    "key": "token",
+    "value": "{{accessToken}}",
+    "type": "string"
+   }
+  ]
+ },
+ "variable": [
+  {
+   "key": "base",
+   "value": "http://localhost:3001/api/v1",
+   "type": "string"
+  },
+  {
+   "key": "accessToken",
+   "value": "",
+   "type": "string"
+  },
+  {
+   "key": "refreshToken",
+   "value": "",
+   "type": "string"
+  },
+  {
+   "key": "categoryId",
+   "value": "",
+   "type": "string"
+  },
+  {
+   "key": "templateId",
+   "value": "",
+   "type": "string"
+  },
+  {
+   "key": "workLocationId",
+   "value": "",
+   "type": "string"
+  },
+  {
+   "key": "employeeId",
+   "value": "",
+   "type": "string"
+  }
+ ],
+ "item": [
+  {
+   "name": "Auth",
+   "item": [
+    {
+     "name": "Login",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"nip\": \"EMP0001\",\n  \"password\": \"<isi password akun test>\",\n  \"deviceInfo\": \"postman-device\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/auth/login",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "auth",
+        "login"
+       ]
+      },
+      "description": "Tujuan: login pegawai/admin, dapat access+refresh token baru. Login baru otomatis mematikan sesi device lain (single active session).\n\nBody wajib: nip, password, deviceInfo (bebas, identitas device untuk audit).\n\nResponse:\n- 200: { accessToken, refreshToken, employee } — token otomatis tersimpan ke collection variable accessToken/refreshToken via script di tab Tests.\n- 401: NIP atau password salah (pesan generik, sengaja tidak membedakan NIP tidak terdaftar vs password salah).\n- 429: lockout aktif — 5x gagal berturut dalam 15 menit per NIP → tolak 15 menit, pesan \"Terlalu banyak percobaan...\"."
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (pm.response.code === 200) {",
+         "  const body = pm.response.json();",
+         "  pm.collectionVariables.set('accessToken', body.accessToken);",
+         "  pm.collectionVariables.set('refreshToken', body.refreshToken);",
+         "  pm.test('login sukses, token tersimpan', () => {",
+         "    pm.expect(body.accessToken).to.be.a('string');",
+         "    pm.expect(body.refreshToken).to.be.a('string');",
+         "  });",
+         "} else {",
+         "  pm.test('login gagal, status: ' + pm.response.code, () => {});",
+         "}"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Refresh",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/auth/refresh",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "auth",
+        "refresh"
+       ]
+      },
+      "description": "Tujuan: tukar refresh token dengan pasangan access+refresh token baru (rotation). Token lama langsung hangus setelah dipakai sekali.\n\nBody wajib: refreshToken (default ambil dari collection variable {{refreshToken}}, otomatis diisi setelah Login berhasil).\n\nResponse:\n- 200: { accessToken, refreshToken } — token baru otomatis tersimpan ke collection variable via script di tab Tests, menggantikan yang lama.\n- 401: \"Sesi tidak valid, silakan login ulang\" — muncul jika: token sudah dipakai sebelumnya (reuse, sesi ikut di-invalidate + tercatat di audit_logs), token kadaluarsa, atau sesi sudah mati karena login dari device lain (single session)."
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (pm.response.code === 200) {",
+         "  const body = pm.response.json();",
+         "  pm.collectionVariables.set('accessToken', body.accessToken);",
+         "  pm.collectionVariables.set('refreshToken', body.refreshToken);",
+         "  pm.test('refresh sukses, token diperbarui', () => {",
+         "    pm.expect(body.accessToken).to.be.a('string');",
+         "    pm.expect(body.refreshToken).to.be.a('string');",
+         "  });",
+         "} else {",
+         "  pm.test('refresh gagal, status: ' + pm.response.code, () => {});",
+         "}"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Logout",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/auth/logout",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "auth",
+        "logout"
+       ]
+      },
+      "description": "Tujuan: hapus sesi aktif milik pegawai yang sedang login (butuh access token valid, pakai auth Bearer collection-level).\n\nBody: tidak ada.\n\nResponse:\n- 204: sesi terhapus, refresh token yang tadi tersimpan langsung tidak berlaku lagi.\n- 401: access token tidak ada / tidak valid / kadaluarsa (JwtAuthGuard menolak sebelum sampai ke logic logout)."
+     },
+     "response": []
+    },
+    {
+     "name": "Health",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": {
+       "raw": "{{base}}/health",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "health"
+       ]
+      },
+      "description": "Tujuan: cek server hidup dan koneksi DB nyambung. Endpoint publik (@Public), tidak butuh token.\n\nResponse:\n- 200: { status: 'ok', db: 'up', uptime }.\n- 503: { status: 'error', db: 'down', uptime } — DB tidak bisa dihubungi."
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "Admin - Master Data",
+   "item": [
+    {
+     "name": "Categories - List",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/categories",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "categories"
+       ]
+      },
+      "description": "Tujuan: lihat semua kategori shift (Office/Gizi dari seed, dll). Admin only.\n\nResponse:\n- 200: array ShiftCategory { id, name, schedulingMode }.\n- 403: role bukan admin."
+     },
+     "response": []
+    },
+    {
+     "name": "Categories - Create",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"name\": \"Satpam\",\n  \"schedulingMode\": \"rostered\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/categories",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "categories"
+       ]
+      },
+      "description": "Tujuan: buat kategori shift baru. schedulingMode: 'fixed' (1 template tetap, dipakai generate roster) atau 'rostered' (banyak template, di-assign manual lewat bulk).\n\nBody wajib: name (unik), schedulingMode.\n\nResponse:\n- 201: ShiftCategory dibuat, id otomatis tersimpan ke {{categoryId}}.\n- 409: nama kategori sudah dipakai.\n- 403: bukan admin."
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (pm.response.code === 201) {",
+         "  pm.collectionVariables.set('categoryId', pm.response.json().id);",
+         "}"
+        ]
+       }
+      }
+     ],
+     "response": []
+    },
+    {
+     "name": "Categories - Update",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"name\": \"Satpam Malam\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/categories/{{categoryId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "categories",
+        "{{categoryId}}"
+       ]
+      },
+      "description": "Tujuan: ubah nama/schedulingMode kategori (pakai {{categoryId}} dari Create sebelumnya, atau ganti manual di URL).\n\nBody: name dan/atau schedulingMode, keduanya opsional.\n\nResponse:\n- 200: ShiftCategory ter-update.\n- 404: kategori tidak ada.\n- 409: nama baru sudah dipakai kategori lain."
+     },
+     "response": []
+    },
+    {
+     "name": "Shift Templates - List",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/shift-templates",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "shift-templates"
+       ]
+      },
+      "description": "Tujuan: lihat semua shift template lintas kategori.\n\nResponse:\n- 200: array ShiftTemplate { id, categoryId, name, startTime, endTime, toleranceInMin, crossesMidnight, active }."
+     },
+     "response": []
+    },
+    {
+     "name": "Shift Templates - Create",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"categoryId\": \"{{categoryId}}\",\n  \"name\": \"Malam\",\n  \"startTime\": \"22:00\",\n  \"endTime\": \"06:00\",\n  \"toleranceInMin\": 15,\n  \"crossesMidnight\": true\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/shift-templates",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "shift-templates"
+       ]
+      },
+      "description": "Tujuan: buat shift template baru untuk kategori {{categoryId}}.\n\nBody wajib: categoryId, name, startTime, endTime (format HH:mm). toleranceInMin opsional (default 0). crossesMidnight opsional (default false) — WAJIB true kalau endTime < startTime (shift lewat tengah malam), contoh di atas: 22:00-06:00.\n\nResponse:\n- 201: ShiftTemplate dibuat, id tersimpan ke {{templateId}}.\n- 400: categoryId tidak ada, atau endTime < startTime tapi crossesMidnight=false.\n- 403: bukan admin."
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (pm.response.code === 201) {",
+         "  pm.collectionVariables.set('templateId', pm.response.json().id);",
+         "}"
+        ]
+       }
+      }
+     ],
+     "response": []
+    },
+    {
+     "name": "Shift Templates - Update",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"toleranceInMin\": 20\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/shift-templates/{{templateId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "shift-templates",
+        "{{templateId}}"
+       ]
+      },
+      "description": "Tujuan: ubah field template ({{templateId}}). Semua field opsional, sama aturan konsistensi startTime/endTime/crossesMidnight seperti Create.\n\nPakai active=false di sini untuk soft-disable template yang sudah dipakai roster (bukan Delete).\n\nResponse:\n- 200: ShiftTemplate ter-update.\n- 400: kombinasi start/end/crossesMidnight tidak konsisten, atau categoryId baru tidak ada.\n- 404: template tidak ada."
+     },
+     "response": []
+    },
+    {
+     "name": "Shift Templates - Delete",
+     "request": {
+      "method": "DELETE",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/shift-templates/{{templateId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "shift-templates",
+        "{{templateId}}"
+       ]
+      },
+      "description": "Tujuan: hapus permanen template {{templateId}} — HANYA boleh kalau belum pernah dipakai di roster manapun.\n\nResponse:\n- 200: template terhapus.\n- 409: template sudah dipakai employee_shifts — pesan menyarankan pakai Update dengan active=false, bukan hapus.\n- 404: template tidak ada."
+     },
+     "response": []
+    },
+    {
+     "name": "Work Locations - List",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/work-locations",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "work-locations"
+       ]
+      },
+      "description": "Tujuan: lihat semua lokasi kerja (termasuk 'Kantor Pusat' dari seed).\n\nResponse:\n- 200: array WorkLocation { id, name, latitude, longitude, radiusM }."
+     },
+     "response": []
+    },
+    {
+     "name": "Work Locations - Create",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"name\": \"Cabang B\",\n  \"latitude\": -6.914744,\n  \"longitude\": 107.60981,\n  \"radiusM\": 150\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/work-locations",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "work-locations"
+       ]
+      },
+      "description": "Tujuan: buat lokasi kerja baru dipakai untuk validasi geofence check-in nanti (M4).\n\nBody wajib: name, latitude (-90..90), longitude (-180..180). radiusM opsional, default 100 meter.\n\nResponse:\n- 201: WorkLocation dibuat, id tersimpan ke {{workLocationId}}.\n- 400: latitude/longitude di luar range valid."
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (pm.response.code === 201) {",
+         "  pm.collectionVariables.set('workLocationId', pm.response.json().id);",
+         "}"
+        ]
+       }
+      }
+     ],
+     "response": []
+    },
+    {
+     "name": "Work Locations - Update",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"radiusM\": 200\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/work-locations/{{workLocationId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "work-locations",
+        "{{workLocationId}}"
+       ]
+      },
+      "description": "Tujuan: ubah field lokasi kerja {{workLocationId}}. Semua field opsional.\n\nResponse:\n- 200: WorkLocation ter-update.\n- 404: lokasi tidak ada."
+     },
+     "response": []
+    },
+    {
+     "name": "Employees - List",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/employees",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "employees"
+       ]
+      },
+      "description": "Tujuan: lihat semua pegawai. password_hash tidak pernah ikut di response (di-exclude global).\n\nResponse:\n- 200: array Employee { id, nip, name, role, categoryId, workLocationId, active, ... }."
+     },
+     "response": []
+    },
+    {
+     "name": "Employees - Get By Id",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/employees/{{employeeId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "employees",
+        "{{employeeId}}"
+       ]
+      },
+      "description": "Tujuan: detail satu pegawai by id.\n\nResponse:\n- 200: Employee.\n- 404: tidak ditemukan."
+     },
+     "response": []
+    },
+    {
+     "name": "Employees - Create",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"nip\": \"EMP0099\",\n  \"name\": \"Pegawai Postman\",\n  \"password\": \"passwordAwal123\",\n  \"role\": \"employee\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"workLocationId\": \"{{workLocationId}}\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/employees",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "employees"
+       ]
+      },
+      "description": "Tujuan: buat pegawai baru dengan password awal (argon2id, tidak pernah keluar di response manapun).\n\nBody wajib: nip (unik), name, password (min 8 char), role (employee|admin|unit_head). categoryId/workLocationId opsional.\n\nResponse:\n- 201: Employee dibuat, id tersimpan ke {{employeeId}}.\n- 409: NIP sudah terdaftar.\n- 400: categoryId/workLocationId diisi tapi tidak ada."
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "if (pm.response.code === 201) {",
+         "  pm.collectionVariables.set('employeeId', pm.response.json().id);",
+         "}"
+        ]
+       }
+      }
+     ],
+     "response": []
+    },
+    {
+     "name": "Employees - Update",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"categoryId\": \"{{categoryId}}\",\n  \"workLocationId\": \"{{workLocationId}}\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/employees/{{employeeId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "employees",
+        "{{employeeId}}"
+       ]
+      },
+      "description": "Tujuan: assign/ubah kategori, lokasi kerja, role, name, atau active (soft-deactivate). Password TIDAK bisa diubah lewat sini — pakai Reset Password.\n\nSemua field opsional.\n\nResponse:\n- 200: Employee ter-update.\n- 400: categoryId/workLocationId baru tidak ada.\n- 404: pegawai tidak ada."
+     },
+     "response": []
+    },
+    {
+     "name": "Employees - Reset Password",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"password\": \"passwordBaru123\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/employees/{{employeeId}}/reset-password",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "employees",
+        "{{employeeId}}",
+        "reset-password"
+       ]
+      },
+      "description": "Tujuan: satu-satunya cara admin ganti password pegawai (selain Create). Hash argon2id, sesi lama pegawai TIDAK otomatis mati (pertimbangkan minta pegawai logout manual kalau perlu).\n\nBody wajib: password (min 8 char).\n\nResponse:\n- 204: password ter-reset, tidak ada body.\n- 404: pegawai tidak ada."
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "Admin - Roster",
+   "item": [
+    {
+     "name": "List Roster",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/rosters?categoryId={{categoryId}}&from=2026-09-01&to=2026-09-30",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "rosters"
+       ],
+       "query": [
+        {
+         "key": "categoryId",
+         "value": "{{categoryId}}",
+         "description": "opsional — filter per kategori"
+        },
+        {
+         "key": "from",
+         "value": "2026-09-01"
+        },
+        {
+         "key": "to",
+         "value": "2026-09-30"
+        }
+       ]
+      },
+      "description": "Tujuan: lihat roster (siapa dapat shift apa, tanggal berapa), opsional filter per kategori.\n\nQuery wajib: from, to (YYYY-MM-DD). categoryId opsional.\n\nResponse:\n- 200: array EmployeeShift dengan employee + template ter-embed (password_hash tetap ter-exclude).\n- 400: from > to."
+     },
+     "response": []
+    },
+    {
+     "name": "Bulk Assign",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"assignments\": [\n    { \"employeeId\": \"{{employeeId}}\", \"templateId\": \"{{templateId}}\", \"date\": \"2026-09-15\" }\n  ]\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/rosters/bulk",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "rosters",
+        "bulk"
+       ]
+      },
+      "description": "Tujuan: assign/replace shift per pegawai per tanggal, banyak sekaligus (partial success diperbolehkan — item lain tetap diproses walau satu gagal).\n\nBody wajib: assignments[] { employeeId, templateId, date (YYYY-MM-DD) }.\n\nValidasi per item: employee ada & aktif, template ada & aktif & SATU KATEGORI dengan employee. Kalau tanggal itu sudah ada roster sebelumnya untuk employee tsb, template lama di-replace (upsert) dan dicatat di audit_logs.\n\nResponse selalu 201 dengan ringkasan:\n{ succeeded: number, failed: [{ index, reason }] }\n— cek body.failed untuk tahu item mana yang gagal dan kenapa, HTTP status tidak mencerminkan kegagalan per-item."
+     },
+     "response": []
+    },
+    {
+     "name": "Generate (fixed category)",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"categoryId\": \"{{categoryId}}\",\n  \"from\": \"2026-09-01\",\n  \"to\": \"2026-09-30\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/rosters/generate",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "rosters",
+        "generate"
+       ]
+      },
+      "description": "Tujuan: auto-generate roster untuk SEMUA pegawai aktif di kategori scheduling_mode='fixed', untuk semua hari kerja (Senin-Jumat) di rentang tanggal. Tanggal yang sudah ada roster-nya di-skip (tidak ditimpa).\n\nBody wajib: categoryId, from, to (YYYY-MM-DD, maks rentang 62 hari).\n\nSyarat kategori: scheduling_mode HARUS 'fixed', dan HARUS punya tepat 1 shift template aktif (0 atau >1 akan ditolak dengan pesan jelas).\n\nResponse:\n- 201: { createdCount, skippedExistingCount, employeeCount, businessDayCount }.\n- 400: kategori bukan 'fixed', jumlah template aktif != 1, atau rentang tanggal > 62 hari.\n- 404: kategori tidak ada."
+     },
+     "response": []
+    },
+    {
+     "name": "Delete Roster Entry",
+     "request": {
+      "method": "DELETE",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/rosters/{{employeeId}}/2026-09-15",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "rosters",
+        "{{employeeId}}",
+        "2026-09-15"
+       ]
+      },
+      "description": "Tujuan: hapus satu entri roster (satu pegawai, satu tanggal). Path params, bukan body — employeeId (integer) dan date (YYYY-MM-DD).\n\nResponse:\n- 200: roster terhapus, tercatat di audit_logs.\n- 404: tidak ada roster di employeeId+date tsb.\n- 400: format date bukan YYYY-MM-DD."
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "Me",
+   "item": [
+    {
+     "name": "My Shifts",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/me/shifts?from=2026-09-01&to=2026-09-30",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "shifts"
+       ],
+       "query": [
+        {
+         "key": "from",
+         "value": "2026-09-01"
+        },
+        {
+         "key": "to",
+         "value": "2026-09-30"
+        }
+       ]
+      },
+      "description": "Tujuan: pegawai lihat jadwal shift-nya SENDIRI (scoped ke token yang login, bukan ke ID di URL — tidak ada cara lihat jadwal pegawai lain lewat endpoint ini). Login dulu pakai akun employee (bukan admin) di request Auth > Login supaya {{accessToken}} punya role employee.\n\nQuery wajib: from, to (YYYY-MM-DD), rentang maksimal 31 hari.\n\nResponse:\n- 200: array EmployeeShift milik pegawai ini saja, dengan template ter-embed.\n- 400: rentang > 31 hari, atau from > to."
+     },
+     "response": []
+    },
+    {
+     "name": "My Attendances",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/me/attendances?month=2026-09",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "attendances"
+       ],
+       "query": [
+        {
+         "key": "month",
+         "value": "2026-09"
+        }
+       ]
+      },
+      "description": "Tujuan: riwayat absensi (check-in + check-out) milik pegawai yang login, scoped ke token — tidak ada cara lihat riwayat pegawai lain lewat endpoint ini.\n\nQuery wajib: month (YYYY-MM). Bulan dihitung berdasarkan kalender WIB (Asia/Jakarta), bukan UTC.\n\nResponse:\n- 200: array Attendance { type: in|out, status, serverTime, distanceM, note, photoUrl, integrityFlags, ... } diurut serverTime naik.\n- 400: format month salah."
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "Attendance",
+   "item": [
+    {
+     "name": "Check-In",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "latitude",
+         "value": "-6.2000000",
+         "type": "text"
+        },
+        {
+         "key": "longitude",
+         "value": "106.8166670",
+         "type": "text"
+        },
+        {
+         "key": "accuracyM",
+         "value": "15",
+         "type": "text"
+        },
+        {
+         "key": "clientTime",
+         "value": "2026-09-01T01:00:00.000Z",
+         "type": "text",
+         "description": "ISO 8601 UTC, waktu HP saat ini"
+        },
+        {
+         "key": "mockLocation",
+         "value": "false",
+         "type": "text"
+        },
+        {
+         "key": "note",
+         "value": "",
+         "type": "text",
+         "description": "wajib diisi kalau di luar radius work_location"
+        },
+        {
+         "key": "integrityToken",
+         "value": "",
+         "type": "text",
+         "description": "opsional — token Play Integrity dari client; kosongkan untuk skip (dev, integrity_skipped flag)"
+        },
+        {
+         "key": "mockAppsDetected",
+         "value": "",
+         "type": "text",
+         "description": "opsional — array JSON-encoded string, contoh: [\"com.fake.gps\"]"
+        },
+        {
+         "key": "photo",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/attendances/check-in",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "check-in"
+       ]
+      },
+      "description": "Tujuan: absen masuk. Login dulu pakai akun EMPLOYEE (folder Auth > Login) yang punya roster shift hari ini (EMP0001 dari seed sudah di-assign roster hari ini) — pastikan {{accessToken}} milik pegawai itu.\n\nBody: multipart/form-data. Field photo WAJIB (JPEG/PNG asli, dicek magic bytes bukan cuma ekstensi, maks 5MB, di-re-encode server-side). latitude/longitude koordinat GPS. accuracyM akurasi GPS dalam meter. clientTime waktu HP (ISO 8601). mockLocation true/false dari deteksi client. note wajib diisi kalau di luar radius. integrityToken & mockAppsDetected opsional (M4b) — kosongkan kalau gak diuji.\n\nContoh body di atas pakai koordinat PERSIS lokasi 'Kantor Pusat' dari seed (dalam radius) — ganti latitude/longitude untuk uji skenario luar radius (lihat folder Test Scenarios).\n\nUrutan validasi server: resolve jadwal shift → jendela waktu check-in (start-60m s.d. end) → belum pernah check-in → jarak ke lokasi kerja (luar radius wajib note) → akurasi GPS (>100m ditolak) → deteksi mock/time-drift/speed-anomaly/integrity (jadi flag, bukan penolakan kecuali integrityFailed) → upload foto.\n\nResponse:\n- 201: { status: ontime|late|outside_with_note, serverTime, distanceM, warning?, message? } — warning muncul kalau ADA SINYAL MENCURIGAKAN (mock GPS/time drift/akurasi 0/speed anomaly/integrity gagal), bukan cuma karena token integrity di-skip atau verdict-nya bersih — absen TETAP tercatat.\n- 400: note kosong padahal di luar radius, atau foto tidak ada/format salah.\n- 404: tidak ada jadwal shift hari ini.\n- 409: sudah check-in untuk shift ini.\n- 422: di luar jendela waktu check-in, atau akurasi GPS > 100m."
+     },
+     "response": []
+    },
+    {
+     "name": "Check-Out",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "latitude",
+         "value": "-6.2000000",
+         "type": "text"
+        },
+        {
+         "key": "longitude",
+         "value": "106.8166670",
+         "type": "text"
+        },
+        {
+         "key": "accuracyM",
+         "value": "15",
+         "type": "text"
+        },
+        {
+         "key": "clientTime",
+         "value": "2026-09-01T09:00:00.000Z",
+         "type": "text"
+        },
+        {
+         "key": "mockLocation",
+         "value": "false",
+         "type": "text"
+        },
+        {
+         "key": "note",
+         "value": "",
+         "type": "text"
+        },
+        {
+         "key": "integrityToken",
+         "value": "",
+         "type": "text"
+        },
+        {
+         "key": "mockAppsDetected",
+         "value": "",
+         "type": "text"
+        },
+        {
+         "key": "photo",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/attendances/check-out",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "check-out"
+       ]
+      },
+      "description": "Tujuan: absen pulang. Sama persis field-nya dengan Check-In. HARUS sudah check-in dulu untuk shift hari ini.\n\nJendela waktu: dari (start_time - 60m) shift sampai (end_time + 12 jam) — lebih longgar dari check-in supaya pegawai lembur tetap bisa check-out.\n\nStatus: 'early_leave' kalau check-out sebelum end_time shift, 'ontime' kalau pas/lewat end_time, 'outside_with_note' kalau di luar radius (menang atas early_leave/ontime, note tetap wajib).\n\nResponse:\n- 201: { status: ontime|early_leave|outside_with_note, serverTime, distanceM, warning?, message? }.\n- 400/404/409/422: sama makna dengan Check-In, plus 409 juga muncul kalau belum pernah check-in untuk shift ini."
+     },
+     "response": []
+    },
+    {
+     "name": "Sync (Offline Batch)",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"items\": [\n    {\n      \"type\": \"in\",\n      \"latitude\": -6.2000000,\n      \"longitude\": 106.8166670,\n      \"accuracyM\": 15,\n      \"clientTime\": \"2026-09-01T01:00:00.000Z\",\n      \"mockLocation\": false,\n      \"photoBase64\": \"<base64 JPEG/PNG kecil di sini>\"\n    }\n  ]\n}"
+      },
+      "url": {
+       "raw": "{{base}}/attendances/sync",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "sync"
+       ]
+      },
+      "description": "Tujuan: kirim absen yang dilakukan OFFLINE di HP (client sudah punya foto & koordinat, baru bisa kirim ke server setelah online lagi). Body JSON biasa (bukan multipart) — foto dikirim sebagai photoBase64.\n\nBody wajib: items[] (maks 10), tiap item: type (in|out), latitude, longitude, accuracyM, clientTime (waktu SAAT absen dilakukan, bukan saat sync), mockLocation, photoBase64 (JPEG/PNG di-encode base64, maks ~5MB setelah di-decode). note/integrityToken/mockAppsDetected opsional per item.\n\nPerilaku penting:\n- Item diproses berurutan berdasar clientTime ASCENDING (bukan urutan array) — supaya pasangan in/out tetap konsisten walau dikirim acak.\n- Validasi PENUH sama seperti check-in/check-out biasa, tapi jendela waktu dihitung terhadap clientTime yang diklaim (bukan waktu sync), dan status (ontime/late/dst) juga dihitung dari clientTime itu.\n- server_time yang tersimpan = waktu SERVER MENERIMA request ini (bukan clientTime) → selisihnya hampir pasti besar → flag integrity_flags.time_drift otomatis muncul. integrity_flags.offline_sync juga selalu true.\n- Partial success: response SELALU 201 dengan { succeeded, failed: [{index, reason}] } — index merujuk ke posisi ASLI di array yang dikirim (bukan urutan proses). Cek body.failed untuk tahu item mana yang gagal, HTTP status tidak mencerminkan kegagalan per-item.\n\nCara generate photoBase64 buat testing (bash): `base64 -w0 foto.jpg`."
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "Daily Reports",
+   "item": [
+    {
+     "name": "Create (multipart)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "date",
+         "value": "2026-09-01",
+         "type": "text",
+         "description": "YYYY-MM-DD, tidak boleh masa depan (WIB)"
+        },
+        {
+         "key": "content",
+         "value": "Menyusun laporan kegiatan harian dan follow-up pasien.",
+         "type": "text",
+         "description": "min 10 karakter"
+        },
+        {
+         "key": "photos",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/me/daily-reports",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "daily-reports"
+       ]
+      },
+      "description": "Buat laporan kegiatan harian. Login sebagai EMPLOYEE. Body multipart/form-data: date (YYYY-MM-DD, tidak boleh lewat hari ini WIB), content (min 10 karakter), photos opsional maks 3 file (JPEG/PNG, magic bytes divalidasi, re-encode server-side, maks 5MB per file). Satu laporan per tanggal per pegawai — kalau sudah ada, respon 409 dan gunakan PUT. Laporan shift lewat tengah malam menempel ke TANGGAL SHIFT DIMULAI."
+     }
+    },
+    {
+     "name": "Edit (PUT, tanpa cutoff)",
+     "request": {
+      "method": "PUT",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "content",
+         "value": "Revisi laporan: menambahkan detail kegiatan sore.",
+         "type": "text",
+         "description": "opsional — min 10 karakter kalau diisi"
+        },
+        {
+         "key": "photos",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/me/daily-reports/2026-09-01",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "daily-reports",
+        "2026-09-01"
+       ]
+      },
+      "description": "Edit laporan tanggal tertentu — TANPA cutoff (keputusan final PRD), bebas kapan saja. content dan/atau photos; kirim photos = array baru MENGGANTIKAN seluruh foto lama. Tanpa perubahan sama sekali → 400. Belum ada laporan tanggal itu → 404."
+     }
+    },
+    {
+     "name": "Riwayat (bulan)",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/me/daily-reports?month=2026-09",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "daily-reports"
+       ],
+       "query": [
+        {
+         "key": "month",
+         "value": "2026-09",
+         "description": "YYYY-MM"
+        }
+       ]
+      },
+      "description": "Riwayat laporan milik sendiri per bulan. Selalu scoped ke pegawai yang login (req.user.sub) — tidak bisa lihat laporan pegawai lain."
+     }
+    },
+    {
+     "name": "FCM Token (PATCH)",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"token\": \"fcm-device-token-dari-android\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/me/fcm-token",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "fcm-token"
+       ]
+      },
+      "description": "Simpan/refresh FCM device token pegawai yang login. Dipakai cron reminder (tiap jam menit 0): pegawai yang shift-nya berakhir dalam 1 jam terakhir dan belum mengisi laporan tanggal shift itu dapat push \"Jangan lupa isi laporan kegiatan hari ini\" — maks 1x per tanggal (dicatat di reminder_logs). Respon 204."
+     }
+    }
+   ]
+  },
+  {
+   "name": "Admin - Attendances",
+   "item": [
+    {
+     "name": "List Flagged",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/attendances?flagged=true",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "attendances"
+       ],
+       "query": [
+        {
+         "key": "flagged",
+         "value": "true",
+         "description": "opsional — true = hanya baris dengan integrity_flags non-kosong"
+        },
+        {
+         "key": "date",
+         "value": "2026-09-01",
+         "disabled": true,
+         "description": "opsional — filter tanggal roster (YYYY-MM-DD)"
+        },
+        {
+         "key": "categoryId",
+         "value": "{{categoryId}}",
+         "disabled": true,
+         "description": "opsional — filter kategori pegawai"
+        }
+       ]
+      },
+      "description": "Tujuan: admin lihat daftar absensi, terutama yang ke-flag integrity (mock GPS, time drift, speed anomaly, integrity gagal, dll) untuk ditinjau manual.\n\nQuery semua opsional: flagged (true = hanya yang punya integrity_flags), date (tanggal roster shift, bukan server_time), categoryId.\n\nResponse:\n- 200: array Attendance dengan employee + employeeShift.template ter-embed (password_hash tetap ter-exclude), diurut server_time terbaru dulu.\n- 403: bukan admin."
+     },
+     "response": []
+    },
+    {
+     "name": "Correct",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"status\": \"ontime\",\n  \"note\": \"Koreksi manual: GPS device error terverifikasi lewat CCTV\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/admin/attendances/1/correct",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "attendances",
+        "1",
+        "correct"
+       ]
+      },
+      "description": "Tujuan: admin koreksi manual status/catatan satu baris absensi (misal habis review CCTV/bukti lain, integrity flag ternyata false-positive). Ganti '1' di URL dengan id attendance asli (lihat dari List Flagged).\n\nBody: status wajib (ontime|late|early_leave|outside_with_note|incomplete), note opsional.\n\nSetiap koreksi tercatat di audit_logs (action: attendance.correct) dengan before/after status+note — tidak menghapus jejak.\n\nResponse:\n- 201: Attendance ter-update.\n- 404: attendance tidak ada.\n- 403: bukan admin."
+     },
+     "response": []
+    }
+   ]
+  },
+  {
+   "name": "Admin - Daily Reports",
+   "item": [
+    {
+     "name": "List (per tanggal/kategori)",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{base}}/admin/daily-reports?date=2026-09-01&categoryId={{categoryId}}",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "admin",
+        "daily-reports"
+       ],
+       "query": [
+        {
+         "key": "date",
+         "value": "2026-09-01",
+         "description": "opsional — YYYY-MM-DD"
+        },
+        {
+         "key": "categoryId",
+         "value": "{{categoryId}}",
+         "description": "opsional"
+        }
+       ]
+      },
+      "description": "Role admin. Respon: { reports: [laporan + info employee ringkas], notSubmitted: [pegawai yang punya roster tanggal itu tapi BELUM mengisi laporan] }. notSubmitted hanya terisi kalau filter date diberikan."
+     }
+    }
+   ]
+  },
+  {
+   "name": "Test Scenarios",
+   "item": [
+    {
+     "name": "A. Login Wrong Password (kirim manual 6x untuk uji lockout)",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"nip\": \"EMP0001\",\n  \"password\": \"password-salah-sengaja\",\n  \"deviceInfo\": \"postman-lockout-test\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/auth/login",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "auth",
+        "login"
+       ]
+      },
+      "description": "Skenario uji lockout brute-force.\n\nLangkah:\n1. Pastikan NIP di body memang terdaftar (EMP0001 dari seed, atau NIP hasil `npm run create-user`), password sengaja salah.\n2. Klik Send 5x berturut-turut (pakai tombol Send biasa, atau Postman Runner dengan iterations=5). Setiap kali harapan: 401, body.message = \"NIP atau password salah\".\n3. Klik Send ke-6 kalinya dalam window 15 menit yang sama. Harapan: 429, body.message mengandung \"Terlalu banyak percobaan\".\n4. Kirim ulang dengan password BENAR sambil masih dalam window lockout → tetap 429 (lockout tidak bisa dilewati walau password benar, mencegah oracle).\n5. Tunggu 15 menit atau reset manual tabel login_attempts di DB untuk lanjut testing lain."
+     },
+     "response": []
+    },
+    {
+     "name": "B. Refresh Token Reuse (pakai token lama setelah rotation)",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "auth": {
+       "type": "noauth"
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"refreshToken\": \"<tempel refresh token LAMA yang sudah pernah dipakai/rotate di sini>\"\n}"
+      },
+      "url": {
+       "raw": "{{base}}/auth/refresh",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "auth",
+        "refresh"
+       ]
+      },
+      "description": "Skenario uji reuse detection.\n\nLangkah:\n1. Jalankan Auth > Login sekali → catat refreshToken pertama (sebut token A), jangan pakai variable {{refreshToken}} di request ini supaya tidak ketiban auto-update dari request lain.\n2. Jalankan Auth > Refresh dengan token A (via {{refreshToken}}, otomatis ada) → sukses, dapat token baru (token B), tersimpan otomatis ke collection variable.\n3. Tempel token A (yang LAMA, sudah rotate) ke body request ini secara manual, lalu Send.\n4. Harapan: 401, message \"Sesi tidak valid, silakan login ulang\".\n5. Verifikasi sesi benar-benar mati: coba refresh pakai token B (yang harusnya masih hidup) → sekarang JUGA 401, karena reuse detection men-invalidate seluruh sesi employee tsb, bukan cuma menolak token A. Ini tercatat di tabel audit_logs (action: refresh_token_reuse)."
+     },
+     "response": []
+    },
+    {
+     "name": "C. Logout Without Authorization Header",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "auth": {
+       "type": "noauth"
+      },
+      "url": {
+       "raw": "{{base}}/auth/logout",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "auth",
+        "logout"
+       ]
+      },
+      "description": "Skenario uji JwtAuthGuard menolak request tanpa token.\n\nLangkah:\n1. Request ini sengaja override auth ke 'No Auth' (tidak ikut Bearer collection-level), jadi tidak ada header Authorization sama sekali.\n2. Klik Send.\n3. Harapan: 401 Unauthorized — guard menolak sebelum request sampai ke AuthController.logout()."
+     },
+     "response": []
+    },
+    {
+     "name": "D. Check-In Outside Radius Without Note (400)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "latitude",
+         "value": "-6.3000000",
+         "type": "text",
+         "description": "~14km dari Kantor Pusat, jauh di luar radius"
+        },
+        {
+         "key": "longitude",
+         "value": "106.9000000",
+         "type": "text"
+        },
+        {
+         "key": "accuracyM",
+         "value": "15",
+         "type": "text"
+        },
+        {
+         "key": "clientTime",
+         "value": "2026-09-01T01:00:00.000Z",
+         "type": "text"
+        },
+        {
+         "key": "mockLocation",
+         "value": "false",
+         "type": "text"
+        },
+        {
+         "key": "photo",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/attendances/check-in",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "check-in"
+       ]
+      },
+      "description": "Skenario uji note wajib di luar radius.\n\nLangkah:\n1. Login sebagai employee dengan roster hari ini, pastikan {{accessToken}} miliknya.\n2. Isi photo (file JPEG/PNG apa saja), latitude/longitude jauh dari work_location (contoh di atas ~14km dari Kantor Pusat seed, radius default 100m). Field note SENGAJA tidak diisi.\n3. Send.\n4. Harapan: 400, message \"Catatan wajib diisi jika berada di luar radius lokasi kerja\". Belum ada row attendance tercatat (boleh retry)."
+     },
+     "response": []
+    },
+    {
+     "name": "E. Check-In Outside Radius With Note (201)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "latitude",
+         "value": "-6.3000000",
+         "type": "text"
+        },
+        {
+         "key": "longitude",
+         "value": "106.9000000",
+         "type": "text"
+        },
+        {
+         "key": "accuracyM",
+         "value": "15",
+         "type": "text"
+        },
+        {
+         "key": "clientTime",
+         "value": "2026-09-01T01:00:00.000Z",
+         "type": "text"
+        },
+        {
+         "key": "mockLocation",
+         "value": "false",
+         "type": "text"
+        },
+        {
+         "key": "note",
+         "value": "Dinas luar kantor",
+         "type": "text"
+        },
+        {
+         "key": "photo",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/attendances/check-in",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "check-in"
+       ]
+      },
+      "description": "Sama seperti skenario D tapi field note diisi.\n\nLangkah:\n1. Sama seperti D, tapi isi note.\n2. Send.\n3. Harapan: 201, body.status = \"outside_with_note\", distanceM jauh lebih besar dari radius (cek angkanya masuk akal, ~14000-an meter untuk contoh koordinat ini)."
+     },
+     "response": []
+    },
+    {
+     "name": "F. Double Check-In (409)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "latitude",
+         "value": "-6.2000000",
+         "type": "text"
+        },
+        {
+         "key": "longitude",
+         "value": "106.8166670",
+         "type": "text"
+        },
+        {
+         "key": "accuracyM",
+         "value": "15",
+         "type": "text"
+        },
+        {
+         "key": "clientTime",
+         "value": "2026-09-01T01:00:00.000Z",
+         "type": "text"
+        },
+        {
+         "key": "mockLocation",
+         "value": "false",
+         "type": "text"
+        },
+        {
+         "key": "photo",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/attendances/check-in",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "check-in"
+       ]
+      },
+      "description": "Skenario uji unique constraint (employee_shift_id, type).\n\nLangkah:\n1. Jalankan Attendance > Check-In sekali dulu sampai sukses (201) untuk employee+shift yang sama.\n2. Send request ini (body sama, employee/token sama) lagi untuk shift YANG SAMA (hari yang sama).\n3. Harapan: 409, message \"Sudah check-in untuk shift ini\"."
+     },
+     "response": []
+    },
+    {
+     "name": "G. Check-In With mockLocation=true (Warning, still recorded)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "latitude",
+         "value": "-6.2000000",
+         "type": "text"
+        },
+        {
+         "key": "longitude",
+         "value": "106.8166670",
+         "type": "text"
+        },
+        {
+         "key": "accuracyM",
+         "value": "15",
+         "type": "text"
+        },
+        {
+         "key": "clientTime",
+         "value": "2026-09-01T01:00:00.000Z",
+         "type": "text"
+        },
+        {
+         "key": "mockLocation",
+         "value": "true",
+         "type": "text",
+         "description": "simulasi client mendeteksi fake-GPS app aktif"
+        },
+        {
+         "key": "photo",
+         "type": "file",
+         "src": []
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/attendances/check-in",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "attendances",
+        "check-in"
+       ]
+      },
+      "description": "Skenario uji integrity flag mock location — absen TETAP tercatat, cuma ditandai.\n\nLangkah:\n1. Login sebagai employee dengan roster hari ini yang BELUM check-in (pakai NIP/akun baru kalau perlu, atau reset tabel attendances).\n2. Set mockLocation=true.\n3. Send.\n4. Harapan: 201 (bukan ditolak!), body ada `warning: true` dan `message: \"Absensi Anda ditandai untuk peninjauan\"`. Cek kolom integrity_flags di tabel attendances berisi {\"mockLocation\":true}."
+     },
+     "response": []
+    },
+    {
+     "name": "H. Daily Report Date Masa Depan (400)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "date",
+         "value": "2099-01-01",
+         "type": "text",
+         "description": "masa depan → ditolak"
+        },
+        {
+         "key": "content",
+         "value": "Laporan dengan tanggal masa depan.",
+         "type": "text"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/me/daily-reports",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "daily-reports"
+       ]
+      },
+      "description": "date lewat hari ini (kalender WIB) → 400 \"Tanggal laporan tidak boleh di masa depan\"."
+     }
+    },
+    {
+     "name": "I. Daily Report Duplicate (409)",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "date",
+         "value": "2026-09-01",
+         "type": "text",
+         "description": "tanggal yang sudah ada laporannya"
+        },
+        {
+         "key": "content",
+         "value": "Laporan kedua untuk tanggal yang sama.",
+         "type": "text"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/me/daily-reports",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "daily-reports"
+       ]
+      },
+      "description": "Kirim 2x dengan date sama. Kedua → 409, pesan mengarahkan pakai PUT."
+     }
+    },
+    {
+     "name": "J. Daily Report Edit Bebas (200, tanpa cutoff)",
+     "request": {
+      "method": "PUT",
+      "header": [],
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "content",
+         "value": "Diedit jauh setelah tanggal laporan — tetap boleh.",
+         "type": "text"
+        }
+       ]
+      },
+      "url": {
+       "raw": "{{base}}/me/daily-reports/2026-09-01",
+       "host": [
+        "{{base}}"
+       ],
+       "path": [
+        "me",
+        "daily-reports",
+        "2026-09-01"
+       ]
+      },
+      "description": "PUT kapan saja untuk tanggal lampau → 200. Tidak ada cutoff (keputusan final PRD)."
+     }
+    }
+   ]
+  }
+ ]
+}
